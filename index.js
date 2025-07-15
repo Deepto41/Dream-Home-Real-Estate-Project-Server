@@ -88,6 +88,50 @@ async function run() {
       }
     });
 
+
+    app.patch("/users/fraud/:id", async (req, res) => {
+  const id = req.params.id;
+
+  const user = await usercollection.findOne({ _id: new ObjectId(id) });
+
+  if (!user || user.role !== "agent") {
+    return res.status(400).send({ error: "Only agents can be marked as fraud" });
+  }
+
+  const result = await usercollection.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { isFraud: true } }
+  );
+
+  // Optionally, remove agent's properties from the collection
+  const properties = database.collection("properties");
+  await properties.deleteMany({ agentEmail: user.email });
+
+  res.send({ message: "Agent marked as fraud and their properties removed" });
+});
+
+
+
+app.delete("/users/:id", async (req, res) => {
+  const id = req.params.id;
+  try {
+    const result = await usercollection.deleteOne({ _id: new ObjectId(id) });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).send({ message: "User not found" });
+    }
+
+    res.send({ message: "User deleted from database" });
+  } catch (error) {
+    res.status(500).send({ message: "Error deleting user", error });
+  }
+});
+
+app.get("/users/:email", async (req, res) => {
+  const user = await usercollection.findOne({ email: req.params.email });
+  if (!user) return res.status(404).send({ error: "User not found" });
+  res.send(user);
+});
    
 
     // Send a ping to confirm a successful connection
