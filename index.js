@@ -4,9 +4,31 @@ const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const port = process.env.PORT || 3000;
 const cors = require("cors");
 require("dotenv").config();
+const multer = require("multer");
+const path = require("path");  
+const fs = require("fs"); 
+const uploadsDir = path.join(__dirname, "uploads");
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir);
+};
+app.use("/uploads", express.static(uploadsDir));
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, "uploads/");
+  },
+  filename: function (req, file, cb) {
+    const uniqueName =
+      Date.now() + "-" + Math.round(Math.random() * 1e9) + path.extname(file.originalname);
+    cb(null, uniqueName);
+  },
+});
+const upload = multer({ storage });
 
 app.use(cors());
 app.use(express.json());
+
+
+
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.riqfid6.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
@@ -19,10 +41,13 @@ const client = new MongoClient(uri, {
 });
 async function run() {
   try {
-    // Connect the client to the server	(optional starting in v4.7)
+   
     await client.connect();
     const database = client.db("Home");
     const usercollection = database.collection("user");
+    const allproperties = database.collection("properties");
+
+
 
     app.post("/users", async (req, res) => {
       try {
@@ -103,13 +128,43 @@ async function run() {
     { $set: { isFraud: true } }
   );
 
-  // Optionally, remove agent's properties from the collection
+
   const properties = database.collection("properties");
   await properties.deleteMany({ agentEmail: user.email });
 
   res.send({ message: "Agent marked as fraud and their properties removed" });
 });
 
+
+ app.post("/properties", upload.single("image"), async (req, res) => {
+      try {
+        const { title, location, priceRange, agentName, agentEmail } = req.body;
+
+        const agent = await usercollection.findOne({ email: agentEmail });
+        if (!agent || agent.role !== "agent" || agent.isFraud) {
+          return res.status(403).send({ message: "Unauthorized: Agent is fraud or not allowed" });
+        }
+
+        const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`; 
+
+        const properties = {
+          title,
+          location,
+          image: imageUrl,
+          priceRange,
+          agentName,
+          agentEmail,
+          status: "available",
+          createdAt: new Date(),
+        };
+
+        const result = await allproperties.insertOne(properties);
+        res.status(201).send({ success: true, insertedId: result.insertedId });
+      } catch (error) {
+        console.error("Error adding property:", error);
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
 
 app.delete("/users/:id", async (req, res) => {
@@ -134,7 +189,6 @@ app.get("/users/:email", async (req, res) => {
 });
    
 
-    // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
       "Pinged your deployment. You successfully connected to MongoDB!"
