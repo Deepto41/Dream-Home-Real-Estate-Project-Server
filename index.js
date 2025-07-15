@@ -273,6 +273,44 @@ app.patch("/properties/:id/reject", async (req, res) => {
   res.send(result);
 });
 
+app.get("/properties/verified", async (req, res) => {
+  const properties = await allproperties.find({ status: "verified" }).limit(4).toArray();
+  res.send(properties);
+});
+
+
+app.get("/properties/:id", async (req, res) => {
+  try {
+    const id = req.params.id;
+    const property = await allproperties.findOne({ _id: new ObjectId(id) });
+    if (!property) return res.status(404).send({ message: "Property not found" });
+    res.send(property);
+  } catch (error) {
+    res.status(500).send({ error: "Internal server error" });
+  }
+});
+
+const wishlistCollection = database.collection("wishlist");
+
+app.post("/wishlist", async (req, res) => {
+  const data = req.body;
+  const result = await wishlistCollection.insertOne(data);
+  res.send(result);
+});
+
+const reviewsCollection = database.collection("reviews");
+app.post("/reviews", async (req, res) => {
+  const review = req.body;
+  review.createdAt = new Date();
+  const result = await reviewsCollection.insertOne(review);
+  res.send(result);
+});
+
+app.get("/reviews/:propertyId", async (req, res) => {
+  const propertyId = req.params.propertyId;
+  const reviews = await reviewsCollection.find({ propertyId }).toArray();
+  res.send(reviews);
+});
 
     await client.db("admin").command({ ping: 1 });
     console.log(
