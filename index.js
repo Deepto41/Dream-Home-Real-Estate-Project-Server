@@ -250,6 +250,29 @@ app.delete("/properties/:id", async (req, res) => {
   }
 });
 
+app.get("/properties", async (req, res) => {
+  const properties = await allproperties.find().toArray();
+  res.send(properties);
+});
+
+app.patch("/properties/:id/verify", async (req, res) => {
+  const id = req.params.id;
+  const result = await allproperties.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { status: "verified" } }
+  );
+  res.send(result);
+});
+
+app.patch("/properties/:id/reject", async (req, res) => {
+  const id = req.params.id;
+  const result = await allproperties.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { status: "rejected" } }
+  );
+  res.send(result);
+});
+
 
     await client.db("admin").command({ ping: 1 });
     console.log(
