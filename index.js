@@ -187,7 +187,69 @@ app.get("/users/:email", async (req, res) => {
   if (!user) return res.status(404).send({ error: "User not found" });
   res.send(user);
 });
-   
+
+app.get("/properties/agent/:email", async (req, res) => {
+  const email = req.params.email;
+  try {
+    const properties = await allproperties.find({ agentEmail: email }).toArray();
+    res.send(properties);
+  } catch (error) {
+    console.error("Error fetching agent properties:", error);
+    res.status(500).send({ error: "Internal server error" });
+  }
+});
+
+app.put("/properties/:id", upload.single("image"), async (req, res) => {
+  try {
+    const id = req.params.id;
+    const { title, location, priceRange } = req.body;
+
+  
+    const updateData = {
+      title,
+      location,
+      priceRange,
+      status: "pending", 
+      updatedAt: new Date(),
+    };
+
+    
+    if (req.file) {
+      const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
+      updateData.image = imageUrl;
+    }
+
+    const result = await allproperties.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updateData }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ error: "Property not found" });
+    }
+
+    res.send({ message: "Property updated successfully" });
+  } catch (error) {
+    console.error("Error updating property:", error);
+    res.status(500).send({ error: "Internal server error" });
+  }
+});
+
+app.delete("/properties/:id", async (req, res) => {
+  const id = req.params.id;
+  try {
+    const result = await allproperties.deleteOne({ _id: new ObjectId(id) });
+    if (result.deletedCount > 0) {
+      res.send({ message: "Property deleted successfully" });
+    } else {
+      res.status(404).send({ error: "Property not found" });
+    }
+  } catch (error) {
+    console.error("Error deleting property:", error);
+    res.status(500).send({ error: "Internal server error" });
+  }
+});
+
 
     await client.db("admin").command({ ping: 1 });
     console.log(
