@@ -5,12 +5,12 @@ const port = process.env.PORT || 3000;
 const cors = require("cors");
 require("dotenv").config();
 const multer = require("multer");
-const path = require("path");  
-const fs = require("fs"); 
+const path = require("path");
+const fs = require("fs");
 const uploadsDir = path.join(__dirname, "uploads");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir);
-};
+}
 app.use("/uploads", express.static(uploadsDir));
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -18,7 +18,10 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueName =
-      Date.now() + "-" + Math.round(Math.random() * 1e9) + path.extname(file.originalname);
+      Date.now() +
+      "-" +
+      Math.round(Math.random() * 1e9) +
+      path.extname(file.originalname);
     cb(null, uniqueName);
   },
 });
@@ -26,9 +29,6 @@ const upload = multer({ storage });
 
 app.use(cors());
 app.use(express.json());
-
-
-
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.riqfid6.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
@@ -41,13 +41,10 @@ const client = new MongoClient(uri, {
 });
 async function run() {
   try {
-   
     await client.connect();
     const database = client.db("Home");
     const usercollection = database.collection("user");
     const allproperties = database.collection("properties");
-
-
 
     app.post("/users", async (req, res) => {
       try {
@@ -113,39 +110,44 @@ async function run() {
       }
     });
 
-
     app.patch("/users/fraud/:id", async (req, res) => {
-  const id = req.params.id;
+      const id = req.params.id;
 
-  const user = await usercollection.findOne({ _id: new ObjectId(id) });
+      const user = await usercollection.findOne({ _id: new ObjectId(id) });
 
-  if (!user || user.role !== "agent") {
-    return res.status(400).send({ error: "Only agents can be marked as fraud" });
-  }
+      if (!user || user.role !== "agent") {
+        return res
+          .status(400)
+          .send({ error: "Only agents can be marked as fraud" });
+      }
 
-  const result = await usercollection.updateOne(
-    { _id: new ObjectId(id) },
-    { $set: { isFraud: true } }
-  );
+      const result = await usercollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { isFraud: true } }
+      );
 
+      const properties = database.collection("properties");
+      await properties.deleteMany({ agentEmail: user.email });
 
-  const properties = database.collection("properties");
-  await properties.deleteMany({ agentEmail: user.email });
+      res.send({
+        message: "Agent marked as fraud and their properties removed",
+      });
+    });
 
-  res.send({ message: "Agent marked as fraud and their properties removed" });
-});
-
-
- app.post("/properties", upload.single("image"), async (req, res) => {
+    app.post("/properties", upload.single("image"), async (req, res) => {
       try {
         const { title, location, priceRange, agentName, agentEmail } = req.body;
 
         const agent = await usercollection.findOne({ email: agentEmail });
         if (!agent || agent.role !== "agent" || agent.isFraud) {
-          return res.status(403).send({ message: "Unauthorized: Agent is fraud or not allowed" });
+          return res
+            .status(403)
+            .send({ message: "Unauthorized: Agent is fraud or not allowed" });
         }
 
-        const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`; 
+        const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${
+          req.file.filename
+        }`;
 
         const properties = {
           title,
@@ -166,151 +168,216 @@ async function run() {
       }
     });
 
+    app.delete("/users/:id", async (req, res) => {
+      const id = req.params.id;
+      try {
+        const result = await usercollection.deleteOne({
+          _id: new ObjectId(id),
+        });
 
-app.delete("/users/:id", async (req, res) => {
-  const id = req.params.id;
-  try {
-    const result = await usercollection.deleteOne({ _id: new ObjectId(id) });
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "User not found" });
+        }
 
-    if (result.deletedCount === 0) {
-      return res.status(404).send({ message: "User not found" });
-    }
+        res.send({ message: "User deleted from database" });
+      } catch (error) {
+        res.status(500).send({ message: "Error deleting user", error });
+      }
+    });
 
-    res.send({ message: "User deleted from database" });
-  } catch (error) {
-    res.status(500).send({ message: "Error deleting user", error });
-  }
-});
+    app.get("/users/:email", async (req, res) => {
+      const user = await usercollection.findOne({ email: req.params.email });
+      if (!user) return res.status(404).send({ error: "User not found" });
+      res.send(user);
+    });
 
-app.get("/users/:email", async (req, res) => {
-  const user = await usercollection.findOne({ email: req.params.email });
-  if (!user) return res.status(404).send({ error: "User not found" });
-  res.send(user);
-});
+    app.get("/properties/agent/:email", async (req, res) => {
+      const email = req.params.email;
+      try {
+        const properties = await allproperties
+          .find({ agentEmail: email })
+          .toArray();
+        res.send(properties);
+      } catch (error) {
+        console.error("Error fetching agent properties:", error);
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
-app.get("/properties/agent/:email", async (req, res) => {
-  const email = req.params.email;
-  try {
-    const properties = await allproperties.find({ agentEmail: email }).toArray();
-    res.send(properties);
-  } catch (error) {
-    console.error("Error fetching agent properties:", error);
-    res.status(500).send({ error: "Internal server error" });
-  }
-});
+    app.put("/properties/:id", upload.single("image"), async (req, res) => {
+      try {
+        const id = req.params.id;
+        const { title, location, priceRange } = req.body;
 
-app.put("/properties/:id", upload.single("image"), async (req, res) => {
-  try {
-    const id = req.params.id;
-    const { title, location, priceRange } = req.body;
+        const updateData = {
+          title,
+          location,
+          priceRange,
+          status: "pending",
+          updatedAt: new Date(),
+        };
 
-  
-    const updateData = {
-      title,
-      location,
-      priceRange,
-      status: "pending", 
-      updatedAt: new Date(),
-    };
+        if (req.file) {
+          const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${
+            req.file.filename
+          }`;
+          updateData.image = imageUrl;
+        }
 
-    
-    if (req.file) {
-      const imageUrl = `${req.protocol}://${req.get("host")}/uploads/${req.file.filename}`;
-      updateData.image = imageUrl;
-    }
+        const result = await allproperties.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: updateData }
+        );
 
-    const result = await allproperties.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: updateData }
-    );
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ error: "Property not found" });
+        }
 
-    if (result.matchedCount === 0) {
-      return res.status(404).send({ error: "Property not found" });
-    }
+        res.send({ message: "Property updated successfully" });
+      } catch (error) {
+        console.error("Error updating property:", error);
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
-    res.send({ message: "Property updated successfully" });
-  } catch (error) {
-    console.error("Error updating property:", error);
-    res.status(500).send({ error: "Internal server error" });
-  }
-});
+    app.delete("/properties/:id", async (req, res) => {
+      const id = req.params.id;
+      try {
+        const result = await allproperties.deleteOne({ _id: new ObjectId(id) });
+        if (result.deletedCount > 0) {
+          res.send({ message: "Property deleted successfully" });
+        } else {
+          res.status(404).send({ error: "Property not found" });
+        }
+      } catch (error) {
+        console.error("Error deleting property:", error);
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
-app.delete("/properties/:id", async (req, res) => {
-  const id = req.params.id;
-  try {
-    const result = await allproperties.deleteOne({ _id: new ObjectId(id) });
-    if (result.deletedCount > 0) {
-      res.send({ message: "Property deleted successfully" });
-    } else {
-      res.status(404).send({ error: "Property not found" });
-    }
-  } catch (error) {
-    console.error("Error deleting property:", error);
-    res.status(500).send({ error: "Internal server error" });
-  }
-});
+    app.get("/properties", async (req, res) => {
+      const properties = await allproperties.find().toArray();
+      res.send(properties);
+    });
 
-app.get("/properties", async (req, res) => {
-  const properties = await allproperties.find().toArray();
-  res.send(properties);
-});
+    app.patch("/properties/:id/verify", async (req, res) => {
+      const id = req.params.id;
+      const result = await allproperties.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { status: "verified" } }
+      );
+      res.send(result);
+    });
 
-app.patch("/properties/:id/verify", async (req, res) => {
-  const id = req.params.id;
-  const result = await allproperties.updateOne(
-    { _id: new ObjectId(id) },
-    { $set: { status: "verified" } }
-  );
-  res.send(result);
-});
-
-app.patch("/properties/:id/reject", async (req, res) => {
-  const id = req.params.id;
-  const result = await allproperties.updateOne(
-    { _id: new ObjectId(id) },
-    { $set: { status: "rejected" } }
-  );
-  res.send(result);
-});
+    app.patch("/properties/:id/reject", async (req, res) => {
+      const id = req.params.id;
+      const result = await allproperties.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { status: "rejected" } }
+      );
+      res.send(result);
+    });
 
 app.get("/properties/verified", async (req, res) => {
-  const properties = await allproperties.find({ status: "verified" }).limit(4).toArray();
-  res.send(properties);
-});
-
-
-app.get("/properties/:id", async (req, res) => {
   try {
-    const id = req.params.id;
-    const property = await allproperties.findOne({ _id: new ObjectId(id) });
-    if (!property) return res.status(404).send({ message: "Property not found" });
-    res.send(property);
+    const properties = await allproperties.find({ status: "verified" }).toArray();
+
+    if (!properties.length) {
+      return res.send([]);
+    }
+
+ 
+    const agentEmails = [
+      ...new Set(properties.map((prop) => prop.agentEmail?.toLowerCase())),
+    ];
+    const agents = await usercollection
+      .find({ email: { $in: agentEmails } })
+      .project({ email: 1, name: 1, image: 1 })
+      .toArray();
+    const agentMap = {};
+    agents.forEach((agent) => {
+      if (agent.email) {
+        agentMap[agent.email.toLowerCase()] = agent;
+      }
+    });
+
+  
+    const enrichedProperties = properties.map((prop) => {
+      const agentEmail = prop.agentEmail?.toLowerCase();
+      const agent = agentMap[agentEmail];
+
+      return {
+        ...prop,
+        agentName: agent?.name || prop.agentName || null,
+        agentImage: agent?.image || null,
+      };
+    });
+
+    res.send(enrichedProperties);
   } catch (error) {
-    res.status(500).send({ error: "Internal server error" });
+    console.error("Error fetching verified properties with agent image:", error);
+    res.status(500).send({ error: "Internal Server Error" });
   }
 });
 
-const wishlistCollection = database.collection("wishlist");
+    app.get("/properties/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const property = await allproperties.findOne({ _id: new ObjectId(id) });
+        if (!property)
+          return res.status(404).send({ message: "Property not found" });
+        res.send(property);
+      } catch (error) {
+        res.status(500).send({ error: "Internal server error" });
+      }
+    });
 
-app.post("/wishlist", async (req, res) => {
-  const data = req.body;
-  const result = await wishlistCollection.insertOne(data);
-  res.send(result);
-});
+    const wishlistCollection = database.collection("wishlist");
 
-const reviewsCollection = database.collection("reviews");
-app.post("/reviews", async (req, res) => {
-  const review = req.body;
-  review.createdAt = new Date();
-  const result = await reviewsCollection.insertOne(review);
-  res.send(result);
-});
+    app.post("/wishlist", async (req, res) => {
+      const data = req.body;
+      const result = await wishlistCollection.insertOne(data);
+      res.send(result);
+    });
 
-app.get("/reviews/:propertyId", async (req, res) => {
-  const propertyId = req.params.propertyId;
-  const reviews = await reviewsCollection.find({ propertyId }).toArray();
-  res.send(reviews);
-});
+    const reviewsCollection = database.collection("reviews");
+    app.post("/reviews", async (req, res) => {
+      const review = req.body;
+      review.createdAt = new Date();
+      const result = await reviewsCollection.insertOne(review);
+      res.send(result);
+    });
+
+    app.get("/reviews/:propertyId", async (req, res) => {
+      const propertyId = req.params.propertyId;
+      const reviews = await reviewsCollection.find({ propertyId }).toArray();
+      res.send(reviews);
+    });
+
+//    app.get("/properties/verified", async (req, res) => {
+//   try {
+//     const properties = await allproperties.find({ status: "verified" }).toArray();
+
+//     const agentEmails = properties.map((prop) => prop.agentEmail);
+//     const agents = await usercollection
+//       .find({ email: { $in: agentEmails } })
+//       .toArray();
+
+//     const enrichedProperties = properties.map((prop) => {
+//       const agent = agents.find((a) => a.email === prop.agentEmail);
+//       return {
+//         ...prop,
+//         agentImage: agent?.image || null,
+//         agentName: agent?.name || prop.agentName,
+//       };
+//     });
+
+//     res.send(enrichedProperties);
+//   } catch (error) {
+//     console.error("Error fetching verified properties with agents:", error);
+//     res.status(500).send({ error: "Internal Server Error" });
+//   }
+// });
 
     await client.db("admin").command({ ping: 1 });
     console.log(
